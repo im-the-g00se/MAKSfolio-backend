@@ -9,35 +9,56 @@ const octokit = new Octokit({
 
 export async function fetchRepos() {
     const data = await octokit.request("GET /users/{owner}/repos", {
-        owner: "im-the-g00se",
+        owner:  process.env.GH_USERNAME,
     });
-    return data.data
-    .map(handleRepo);
+    const promises = data.data.map(handleRepo);
+    return Promise.all(promises);
 }
 
 async function handleRepo(repo) {
     try {
-        const baseInfo = {
-            name: repo.name,
-            topics: repo.topics.filter((elem) => elem !== "mini-project"),
-            isMiniProj: repo.topics.includes("mini-project"),
-        };
-        const readme = await octokit.request(
-            "GET /users/{owner}/{repo}/contents/portfolio_info",
-            {
-                owner: "im-the-g00se",
-                repo: repo.name,
-            }
-        );
-        // const decodedReadme = Buffer.from(readme.content, "base64").toString(
-        //     "utf8"
-        // );
-        return {
-            ...baseInfo,
-            readme: readme,
-        };
+        // getting encoded info.json file
+        const rawInfo = await requestFile(repo.name, "info.json");
+        // decoding the file
+        const decodedInfoString = Buffer.from(
+            rawInfo.data.content,
+            "base64",
+        ).toString("utf8");
+        // parsing the file
+        const info = JSON.parse(decodedInfoString);
+        if (info.isMiniProject) {
+            // if repo is for mini project, only one preview image exists
+            return {
+                ...info,
+                url: repo.html_url,
+                imgUrl: `https://raw.githubusercontent.com/${process.env.GH_USERNAME}/${repo.name}/main/portfolio_info/preview.png`
+            };
+        } else {
+            return {
+                ...info,
+                url: repo.html_url,
+                imgDesktopUrl: `https://raw.githubusercontent.com/${process.env.GH_USERNAME}/${repo.name}/main/portfolio_info/preview_desktop.png`,
+                imgMobileUrl: `https://raw.githubusercontent.com/${process.env.GH_USERNAME}/${repo.name}/main/portfolio_info/preview_mobile.png`
+            };
+        }
+
     } catch {
-        console.log("Couldn't get additional information from readme");
+        console.log("Couldn't get additional information");
         return undefined;
     }
+}
+
+async function requestFile(repo, filename) {
+    const file = await octokit.request(
+        "GET /repos/{owner}/{repo}/contents/{path}",
+        {
+            owner:  process.env.GH_USERNAME,
+            repo: repo,
+            path: "portfolio_info/" + filename,
+            headers: {
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        },
+    );
+    return file;
 }
